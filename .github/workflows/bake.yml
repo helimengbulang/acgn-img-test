@@ -1,0 +1,49 @@
+name: bake
+on:
+  workflow_dispatch:
+    inputs:
+      from: { required: false, default: "1" }
+      to:   { required: false, default: "601" }
+      w:    { required: false, default: "180" }
+      q:    { required: false, default: "72" }
+      par:  { required: false, default: "24" }
+permissions:
+  contents: write
+jobs:
+  bake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - name: prepare
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq webp
+          mkdir -p t
+      - name: fetch
+        env:
+          FROM: ${{ inputs.from }}
+          TO: ${{ inputs.to }}
+          W: ${{ inputs.w }}
+          Q: ${{ inputs.q }}
+          PAR: ${{ inputs.par }}
+        run: |
+          start=$(date +%s)
+          seq "$FROM" "$TO" | xargs -P "$PAR" -I@ bash -c '
+            id=@
+            f=t/$id.webp
+            [ -s "$f" ] && exit 0
+            curl -sSL -m 25 -o /tmp/$id.jpg "https://api.bgm.tv/v0/characters/$id/image?type=medium" || exit 0
+            cwebp -quiet -q "$Q" -resize "$W" 0 /tmp/$id.jpg -o "$f" >/dev/null 2>&1 || true
+            rm -f /tmp/$id.jpg
+          '
+          n=$(ls t | wc -l)
+          end=$(date +%s)
+          echo "FETCHED $n in $((end-start))s"
+      - name: commit
+        run: |
+          git config user.name acgn-bot
+          git config user.email bot@local
+          git add -A t
+          git commit -m "bake ${{ inputs.from }}-${{ inputs.to }}" || echo "nothing to commit"
+          git push
